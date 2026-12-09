@@ -139,13 +139,7 @@ async function build(pid, tok, kind, id, d) {
   }
   if (q.rejected || !hasOk(q)) return null;
   const who = approvers(q);
-  const wait = !(q.ok && q.ok.mom) ? 'אמא' : (!(q.ok && q.ok.dad) ? 'אבא' : '');
-  if (kind === 'partial' && who && wait) {
-    // הורה אחד אישר, מחכים לשני
-    return { filter: mine, title: who === 'אמא' ? 'אמא אישרה את הבקשה שלך' : 'אבא אישר את הבקשה שלך',
-      body: describe(q) + ' · ממתין לאישור של ' + wait };
-  }
-  if (kind === 'approved' || kind === 'partial') {
+  if (kind === 'approved') {   // אישור של אחד ההורים מספיק
     return { filter: mine, title: 'הבקשה שלך אושרה ✓' + (who ? ' על ידי ' + who : ''), body: describe(q) };
   }
   return null;
@@ -172,7 +166,7 @@ export default {
       const sa = JSON.parse(env.SERVICE_ACCOUNT);
       const p = JSON.parse(await req.text());
       const kind = String(p.kind || ''), id = String(p.id || ''), d = String(p.d || '');
-      if (!/^(new|approved|partial|rejected|ext)$/.test(kind) || !/^[\w-]{1,64}$/.test(id) || !/^(\d{4}-\d{2}-\d{2})?$/.test(d)) return reply({ error: 'bad request' }, 400);
+      if (!/^(new|approved|rejected|ext)$/.test(kind) || !/^[\w-]{1,64}$/.test(id) || !/^(\d{4}-\d{2}-\d{2})?$/.test(d)) return reply({ error: 'bad request' }, 400);
       const tok = await accessToken(sa);
       const msg = await build(sa.project_id, tok, kind, id, d);
       if (!msg) return reply({ sent: 0 });
