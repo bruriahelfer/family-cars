@@ -109,7 +109,7 @@ const hasOk = r => r.status === 'approved' || !!(r.ok && Object.keys(r.ok).lengt
 const approvers = r => [r.ok && r.ok.mom ? 'אמא' : '', r.ok && r.ok.dad ? 'אבא' : ''].filter(Boolean).join(' ו');
 
 // מחזיר { filter, title, body } או null אם אין מה לשלוח. הטקסט נבנה תמיד מהנתונים שב-Firestore, לא ממה שהדפדפן שלח.
-async function build(pid, tok, kind, id) {
+async function build(pid, tok, kind, id, d) {
   if (kind === 'ext') {
     const v = await getDoc(pid, tok, 'vehicles', id, ['ext', 'retBy', 'name']);
     if (!v || !v.ext || !v.retBy) return null;
@@ -125,14 +125,28 @@ async function build(pid, tok, kind, id) {
       ? { filter: t => t.role === 'parent' && t.name !== r.by, title, body }
       : { filter: t => t.role === 'parent', title, body };
   }
-  if (kind === 'rejected') {
-    if (!r.rejected) return null;
-    return { filter: t => t.name === r.by, title: 'הבקשה שלך נדחתה על ידי ' + r.rejected, body: describe(r) };
+  // d: בבקשה קבועה שהרכב שלה נבחר כל שבוע, האישור או הדחייה הם למופע של תאריך מסוים
+  let q = r;
+  if (d) {
+    const o = r.occ && r.occ[d];
+    if (!o || r.rejected) return null;
+    q = Object.assign({}, r, { rec: false, date: d, car: o.car || r.car, ok: o.ok || {}, rejected: o.rejectedBy || '', status: '' });
   }
-  if (kind === 'approved') {
-    if (r.rejected || !hasOk(r)) return null;
-    const who = approvers(r);
-    return { filter: t => t.name === r.by, title: 'הבקשה שלך אושרה ✓' + (who ? ' על ידי ' + who : ''), body: describe(r) };
+  const mine = t => t.name === r.by;
+  if (kind === 'rejected') {
+    if (!q.rejected) return null;
+    return { filter: mine, title: 'הבקשה שלך נדחתה על ידי ' + q.rejected, body: describe(q) };
+  }
+  if (q.rejected || !hasOk(q)) return null;
+  const who = approvers(q);
+  const wait = !(q.ok && q.ok.mom) ? 'אמא' : (!(q.ok && q.ok.dad) ? 'אבא' : '');
+  if (kind === 'partial' && who && wait) {
+    // הורה אחד אישר, מחכים לשני
+    return { filter: mine, title: who === 'אמא' ? 'אמא אישרה את הבקשה שלך' : 'אבא אישר את הבקשה שלך',
+      body: describe(q) + ' · ממתין לאישור של ' + wait };
+  }
+  if (kind === 'approved' || kind === 'partial') {
+    return { filter: mine, title: 'הבקשה שלך אושרה ✓' + (who ? ' על ידי ' + who : ''), body: describe(q) };
   }
   return null;
 }
@@ -157,10 +171,10 @@ export default {
     try {
       const sa = JSON.parse(env.SERVICE_ACCOUNT);
       const p = JSON.parse(await req.text());
-      const kind = String(p.kind || ''), id = String(p.id || '');
-      if (!/^(new|approved|rejected|ext)$/.test(kind) || !/^[\w-]{1,64}$/.test(id)) return reply({ error: 'bad request' }, 400);
+      const kind = String(p.kind || ''), id = String(p.id || ''), d = String(p.d || '');
+      if (!/^(new|approved|partial|rejected|ext)$/.test(kind) || !/^[\w-]{1,64}$/.test(id) || !/^(\d{4}-\d{2}-\d{2})?$/.test(d)) return reply({ error: 'bad request' }, 400);
       const tok = await accessToken(sa);
-      const msg = await build(sa.project_id, tok, kind, id);
+      const msg = await build(sa.project_id, tok, kind, id, d);
       if (!msg) return reply({ sent: 0 });
       const targets = (await listTokens(sa.project_id, tok)).filter(msg.filter);
       const results = await Promise.all(targets.map(t => sendOne(sa.project_id, tok, t, msg.title, msg.body, appUrl).catch(() => false)));

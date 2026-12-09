@@ -109,19 +109,34 @@ function save(coll, id, data){
 // איזו התראה צריך לשלוח בעקבות השמירה (אם בכלל): בקשה חדשה, אישור, דחייה או בקשת הארכה
 function pushEvent(coll, prev, data){
   if (coll === 'requests') {
-    if (!prev) return data.car === 'anyweek' ? null : 'new';
-    if (data.rejected && !prev.rejected) return 'rejected';
-    if (!isApproved(prev) && isApproved(data)) return 'approved';
+    if (!prev) return data.car === 'anyweek' ? null : {kind:'new'};
+    if (data.rejected && !prev.rejected) return {kind:'rejected'};
+    if (data.rejected) return null;
+    var okN = function(o){ return o ? Object.keys(o).length : 0; };
+    if (recAny(data)) {
+      // בקשה קבועה שהרכב שלה נבחר כל שבוע: האישור או הדחייה הם למופע של תאריך מסוים (d)
+      var occ = data.occ || {}, po = prev.occ || {};
+      for (var d in occ) {
+        var a = occ[d] || {}, b = po[d] || {};
+        if (a.rejectedBy && !b.rejectedBy) return {kind:'rejected', d:d};
+        if (occApproved(data, d) && !occApproved(prev, d)) return {kind:'approved', d:d};
+        if (a.car && !a.rejectedBy && okN(a.ok) > okN(b.ok)) return {kind:'partial', d:d};
+      }
+      return null;
+    }
+    if (!isApproved(prev) && isApproved(data)) return {kind:'approved'};
+    // הורה אחד אישר והבקשה עדיין מחכה להורה השני
+    if (!isApproved(data) && okN(data.ok) > okN(prev.ok)) return {kind:'partial'};
   } else if (coll === 'vehicles') {
-    if (data.ext && data.retBy && (!prev || !prev.ext || prev.ext.to !== data.ext.to)) return 'ext';
+    if (data.ext && data.retBy && (!prev || !prev.ext || prev.ext.to !== data.ext.to)) return {kind:'ext'};
   }
   return null;
 }
 // מבקש מהשרת (Cloudflare Worker) לשלוח את ההתראה. השרת קורא את הנתונים בעצמו מ-Firestore
-function pushSend(kind, id){
+function pushSend(ev, id){
   var u = window.PUSH_URL;
   if (!u || /PASTE/.test(u)) return;
-  try { fetch(u, {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({kind:kind, id:id}), keepalive:true}).catch(function(){}); } catch(e) {}
+  try { fetch(u, {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({kind:ev.kind, id:id, d:ev.d || ''}), keepalive:true}).catch(function(){}); } catch(e) {}
 }
 function del(coll, id){
     var store = coll === 'vehicles' ? vehicles : drivers;
