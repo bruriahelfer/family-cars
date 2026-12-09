@@ -4,5 +4,8 @@ service cloud.firestore {
     match /{coll}/{doc} {
       allow read, write: if coll in ['vehicles', 'requests', 'plan', 'drivers'];
     }
+    match /tokens/{t} {
+      allow create, update: if true;   // רק כתיבה. אף אחד לא יכול לקרוא את המזהים מהאפליקציה
+    }
   }
 }

@@ -58,17 +58,19 @@ button.on,button.pri{background:var(--ac);color:var(--onac);border-color:var(--a
 .add input{flex:1;min-width:110px}
 .note{background:var(--outb);color:var(--out);border-radius:14px;padding:10px 14px;margin-bottom:12px;font-size:.92rem}
 .del{color:var(--no);background:transparent;border-color:transparent;padding:6px 10px}
+.bell{margin-inline-start:auto;padding:4px 10px;min-height:36px;font-size:1rem}
 </style>
 </head>
 <body>
 <main>
-<header class="top"><div class="logo">🚗</div><div><div class="ttl">ניהול נהגים ורכבים</div><div id="prof"></div></div></header>
+<header class="top"><div class="logo">🚗</div><div><div class="ttl">ניהול נהגים ורכבים</div><div id="prof"></div></div><button id="bell" class="bell" onclick="pushSetup()" title="הפעל התראות">🔔</button></header>
 <div id="note"></div>
 <div class="sum" id="sum"></div>
 <div id="view"></div>
 </main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 <script src="firebase-config.js"></script>
 <script>
 var vehicles = {}, drivers = {}, tab = 'v', db = null, requests = {}, plan = {}, planOff = 0, reqCar = 'niro', reqDate = '', reqPart = '', pDay = 1, reqRec = false, reqDows = [], reqReason = '', taking = null, takeName = '', takeIns = '';
@@ -795,7 +797,28 @@ function listen(coll, store){
     listen('plan', plan);
   } catch(e) { note('השיתוף בין משתמשים לא זמין כרגע.'); }
 })();
-if ('serviceWorker' in navigator) { window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); }); }
+function pushSetup(){
+  if (!db) { note('צריך קודם להגדיר את Firebase.'); return; }
+  if (!window.firebase || !firebase.messaging || !('Notification' in window) || !('serviceWorker' in navigator)) { note('הדפדפן הזה לא תומך בהתראות. ב-iPhone צריך להוסיף למסך הבית ולפתוח משם.'); return; }
+  if (!window.VAPID_KEY || /PASTE/.test(window.VAPID_KEY)) { note('חסר VAPID_KEY בקובץ firebase-config.js'); return; }
+  withProfile(function(pf){
+    Notification.requestPermission().then(function(p){
+      if (p !== 'granted') { note('ההתראות לא אושרו בהגדרות הדפדפן.'); return; }
+      return navigator.serviceWorker.register('firebase-messaging-sw.js').then(function(reg){
+        return firebase.messaging().getToken({vapidKey: window.VAPID_KEY, serviceWorkerRegistration: reg});
+      }).then(function(tok){
+        if (!tok) { note('לא התקבל מזהה התראות.'); return; }
+        return db.doc('tokens/' + tok).set({token:tok, name:pf.name, role: isApprover() ? 'parent' : 'kid', at:Date.now()}).then(function(){
+          try { localStorage.setItem('fleetPush', '1'); } catch(e) {}
+          document.getElementById('bell').textContent = '🔔✓';
+          note('ההתראות הופעלו ✓');
+        });
+      });
+    }).catch(function(e){ note('שגיאה בהפעלת התראות: ' + (e && e.message || e)); });
+  });
+}
+try { if (localStorage.getItem('fleetPush')) document.getElementById('bell').textContent = '🔔✓'; } catch(e) {}
+if ('serviceWorker' in navigator) { window.addEventListener('load', function(){ navigator.serviceWorker.register('firebase-messaging-sw.js').catch(function(){}); }); }
 </script>
 </body>
 </html>
