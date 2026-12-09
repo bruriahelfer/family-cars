@@ -99,11 +99,30 @@ function h(tag, attrs, kids){
 function uid(){ return Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4); }
 function save(coll, id, data){
   var store = coll === 'vehicles' ? vehicles : (coll === 'requests' ? requests : drivers);
+  var ev = null;
+  try { ev = pushEvent(coll, store[id], data); } catch(e) {}
   store[id] = data; render();
   if (!db) { if (coll === 'requests') setTimeout(applyClaims, 0); return; }
-  try { db.doc(coll + '/' + id).set(data).catch(function(){ note('השמירה נכשלה. ייתכן שאין לך הרשאת עריכה.'); }); }
+  try { db.doc(coll + '/' + id).set(data).then(function(){ if (ev) pushSend(ev, id); }).catch(function(){ note('השמירה נכשלה. ייתכן שאין לך הרשאת עריכה.'); }); }
   catch(e){ note('השמירה נכשלה.'); }
   if (coll === 'requests') setTimeout(applyClaims, 0);
+}
+// איזו התראה צריך לשלוח בעקבות השמירה (אם בכלל): בקשה חדשה, אישור, דחייה או בקשת הארכה
+function pushEvent(coll, prev, data){
+  if (coll === 'requests') {
+    if (!prev) return data.car === 'anyweek' ? null : 'new';
+    if (data.rejected && !prev.rejected) return 'rejected';
+    if (!isApproved(prev) && isApproved(data)) return 'approved';
+  } else if (coll === 'vehicles') {
+    if (data.ext && data.retBy && (!prev || !prev.ext || prev.ext.to !== data.ext.to)) return 'ext';
+  }
+  return null;
+}
+// מבקש מהשרת (Cloudflare Worker) לשלוח את ההתראה. השרת קורא את הנתונים בעצמו מ-Firestore
+function pushSend(kind, id){
+  var u = window.PUSH_URL;
+  if (!u || /PASTE/.test(u)) return;
+  try { fetch(u, {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({kind:kind, id:id}), keepalive:true}).catch(function(){}); } catch(e) {}
 }
 function del(coll, id){
     var store = coll === 'vehicles' ? vehicles : drivers;

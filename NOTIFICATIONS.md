@@ -1,16 +1,36 @@
-# התראות: הוראות
+# התראות: הוראות (בלי תשלום ובלי כרטיס אשראי)
 
-1. **Blaze:** ב-Firebase לחץ Upgrade (שמאל למטה) ועבור ל-Blaze. נדרש כרטיס אשראי. בשימוש משפחתי העלות היא בדרך כלל 0. הגדר Budget alert.
-2. **VAPID:** ב-Project settings > Cloud Messaging > Web Push certificates העתק את המפתח (כפתור ההעתקה) והדבק ב-firebase-config.js במקום PASTE_VAPID_KEY. ודא ש-messagingSenderId ו-appId מולאו.
-3. **Rules:** הדבק את firestore.rules המעודכן ב-Firestore > Rules ולחץ Publish.
-4. **אזור:** ב-Firestore > Data ליד כותרת העמוד מופיע המיקום. ב-functions/index.js ערוך REGION בהתאם (europe-west1 לאירופה, me-west1 לתל אביב) ואת APP_URL לכתובת ב-GitHub Pages.
-5. **פריסה** (פעם אחת, במחשב עם Node.js 20):
-   - npm install -g firebase-tools
-   - firebase login
-   - בתיקייה הזאת: firebase use --add (בחר את הפרויקט)
-   - cd functions && npm install && cd ..
-   - firebase deploy --only functions
-6. **GitHub:** העלה מחדש את index.html, firebase-config.js, firebase-messaging-sw.js ו-firestore.rules. מחק את sw.js הישן.
-7. **בטלפון:** פתח את האפליקציה, לחץ 🔔 בראש המסך ואשר. ב-iPhone: קודם הוסף למסך הבית (iOS 16.4 ומעלה) ופתח משם.
+ההתראות נשלחות דרך שרת קטן וחינמי ב-Cloudflare (Worker). Firebase נשאר בתוכנית Spark החינמית. אין צורך ב-Blaze וגם לא בהתקנת Node.js.
 
-מי מקבל מה: בקשת ילד ← ההורים. אישור או דחייה ← מי שביקש. בקשת הארכה ← ההורה ששם את שעת החזרה.
+## 1. Firebase
+1. **VAPID:** ב-Project settings > Cloud Messaging > Web Push certificates העתק את המפתח והדבק ב-firebase-config.js בשדה VAPID_KEY. (כבר נעשה אם כפתור ה-🔔 עובד.)
+2. **Rules:** ודא שהתוכן של firestore.rules מודבק ב-Firestore > Rules ופורסם (Publish).
+3. **API:** ב-Project settings > Cloud Messaging ודא ש-"Firebase Cloud Messaging API (V1)" במצב Enabled.
+4. **מפתח לשרת:** ב-Project settings > Service accounts לחץ Generate new private key. יורד קובץ JSON.
+   **הקובץ הזה סודי. לא מעלים אותו ל-GitHub ולא שולחים אותו לאף אחד.** משתמשים בו רק בשלב 2.4.
+
+## 2. Cloudflare
+1. פתח חשבון חינמי ב-dash.cloudflare.com (מייל וסיסמה בלבד).
+2. Workers & Pages > Create > Worker (Hello World). תן שם, למשל fleet-push, ולחץ Deploy.
+3. לחץ Edit code, מחק את מה שיש, הדבק את כל התוכן של worker/push-worker.js ולחץ Deploy.
+4. ב-Settings > Variables and Secrets הוסף שניים:
+   - `APP_URL` מסוג Text: כתובת האפליקציה ב-GitHub Pages, למשל https://USER.github.io/REPO/
+   - `SERVICE_ACCOUNT` מסוג Secret: כל התוכן של קובץ ה-JSON משלב 1.4 (פותחים אותו ב-Notepad, מעתיקים הכול ומדביקים).
+5. **בדיקה:** פתח בדפדפן את כתובת ה-Worker (נראית כמו https://fleet-push.NAME.workers.dev). צריך להופיע:
+   `{"worker":"ok","APP_URL":"ok","SERVICE_ACCOUNT":"ok"}`. אם אחד מהם missing, חזור לשלב 4.
+
+## 3. האפליקציה
+1. ב-firebase-config.js הדבק את כתובת ה-Worker במקום PASTE_WORKER_URL.
+2. העלה ל-GitHub את index.html ואת firebase-config.js המעודכנים. את firebase-messaging-sw.js אם עוד לא הועלה. מחק את sw.js הישן.
+3. בכל טלפון: פתח את האפליקציה, לחץ 🔔 בראש המסך ואשר. ב-iPhone: קודם הוסף למסך הבית (iOS 16.4 ומעלה) ופתח משם.
+
+## מי מקבל מה
+בקשת ילד ← ההורים. בקשת הורה ← ההורה השני. אישור או דחייה ← מי שביקש. בקשת הארכה ← ההורה ששם את שעת החזרה.
+מי שעשה את הפעולה לא מקבל עליה התראה, ולכן בודקים עם שני מכשירים ושני פרופילים.
+
+## אם לא מגיעות התראות
+- ב-Cloudflare, בעמוד ה-Worker, לשונית Logs מראה כל קריאה ושגיאה.
+- ודא ש-APP_URL זהה לכתובת האפליקציה (אותו USER.github.io).
+- ודא שבטלפון המקבל מופיע 🔔✓ ושההתראות מותרות בהגדרות הטלפון.
+
+התיקייה functions והקובץ firebase.json שייכים לגרסה הקודמת (Cloud Functions בתשלום) ואינם נחוצים יותר.

@@ -9,3 +9,5 @@ self.FIREBASE_CONFIG = {
 };
 // Project settings > Cloud Messaging > Web Push certificates > Key pair (כפתור ההעתקה)
 self.VAPID_KEY = "BGkT3-10I6zhlDn51bGFXv-CeY72_AtavoiJTAWC-KUjQ0jBEVCq6j4INkfw1CQF34tj4LH-PiwLZcLzAAHlmOU";
+// כתובת ה-Worker ב-Cloudflare ששולח את ההתראות (ראה NOTIFICATIONS.md), למשל https://fleet-push.NAME.workers.dev
+self.PUSH_URL = "https://fleet-push.bruriahelfer.workers.dev";
