@@ -795,8 +795,25 @@ function listen(coll, store){
     listen('vehicles', vehicles);
     listen('requests', requests);
     listen('plan', plan);
+    pushListen();
   } catch(e) { note('השיתוף בין משתמשים לא זמין כרגע.'); }
 })();
+// התראות שמגיעות כשהאפליקציה פתוחה על המסך: FCM לא מציג אותן לבד
+var pushOn;
+function pushListen(){
+  if (pushOn || !db || !window.firebase || !firebase.messaging || !('Notification' in window) || !('serviceWorker' in navigator) || Notification.permission !== 'granted') return;
+  try {
+    firebase.messaging().onMessage(function(m){
+      var n = (m && m.notification) || {};
+      if (!n.title && !n.body) return;
+      note((n.title || '') + (n.title && n.body ? ': ' : '') + (n.body || ''));
+      navigator.serviceWorker.ready.then(function(reg){
+        return reg.showNotification(n.title || '', {body: n.body || '', icon: 'icons/icon-192.png'});
+      }).catch(function(){});
+    });
+    pushOn = true;
+  } catch(e) {}
+}
 function pushSetup(){
   if (!db) { note('צריך קודם להגדיר את Firebase.'); return; }
   if (!window.firebase || !firebase.messaging || !('Notification' in window) || !('serviceWorker' in navigator)) { note('הדפדפן הזה לא תומך בהתראות. ב-iPhone צריך להוסיף למסך הבית ולפתוח משם.'); return; }
@@ -812,6 +829,7 @@ function pushSetup(){
           try { localStorage.setItem('fleetPush', '1'); } catch(e) {}
           document.getElementById('bell').textContent = '🔔✓';
           note('ההתראות הופעלו ✓');
+          pushListen();
         });
       });
     }).catch(function(e){ note('שגיאה בהפעלת התראות: ' + (e && e.message || e)); });
