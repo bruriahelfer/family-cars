@@ -58,12 +58,11 @@ button.on,button.pri{background:var(--ac);color:var(--onac);border-color:var(--a
 .add input{flex:1;min-width:110px}
 .note{background:var(--outb);color:var(--out);border-radius:14px;padding:10px 14px;margin-bottom:12px;font-size:.92rem}
 .del{color:var(--no);background:transparent;border-color:transparent;padding:6px 10px}
-.bell{margin-inline-start:auto;padding:4px 10px;min-height:36px;font-size:1rem}
 </style>
 </head>
 <body>
 <main>
-<header class="top"><div class="logo">🚗</div><div><div class="ttl">ניהול נהגים ורכבים</div><div id="prof"></div></div><button id="bell" class="bell" onclick="pushSetup()" title="הפעל התראות">🔔</button></header>
+<header class="top"><div class="logo">🚗</div><div><div class="ttl">ניהול נהגים ורכבים</div><div id="prof"></div></div></header>
 <div id="note"></div>
 <div class="sum" id="sum"></div>
 <div id="view"></div>
@@ -835,7 +834,7 @@ function pushListen(){
     pushOn = true;
   } catch(e) {}
 }
-// ההתראות מופעלות לבד. quiet=true: ניסיון אוטומטי בלי הודעות שגיאה. הפעמון מוצג רק כשההתראות לא פעילות
+// ההתראות מופעלות לבד, בלי כפתור. quiet=true: ניסיון אוטומטי בלי הודעות שגיאה
 function pushSetup(quiet){
   var say = function(t){ if (!quiet) note(t); };
   if (!db) { say('צריך קודם להגדיר את Firebase.'); return; }
@@ -850,7 +849,7 @@ function pushSetup(quiet){
       return firebase.messaging().getToken({vapidKey: window.VAPID_KEY, serviceWorkerRegistration: reg});
     }).then(function(tok){
       if (!tok) { say('לא התקבל מזהה התראות.'); return; }
-      pushListen(); bellShow(true);
+      pushListen();
       // כותבים ל-Firestore רק כשהמזהה חדש או פעם ביום, לא בכל פתיחה
       var key = tok + '|' + pf.name, last = null;
       try { last = JSON.parse(localStorage.getItem('fleetPush')); } catch(e) {}
@@ -860,9 +859,8 @@ function pushSetup(quiet){
         say('ההתראות הופעלו ✓');
       });
     });
-  }).catch(function(e){ bellShow(false); say('שגיאה בהפעלת התראות: ' + (e && e.message || e)); });
+  }).catch(function(e){ say('שגיאה בהפעלת התראות: ' + (e && e.message || e)); });
 }
-function bellShow(on){ document.getElementById('bell').style.display = on ? 'none' : ''; }
 // בכל פתיחה: אם כבר יש אישור, נרשמים מיד. אם עוד לא נשאלה השאלה, מבקשים אישור בנגיעה הראשונה במסך (הדפדפן דורש נגיעה)
 function pushAuto(){
   if (!db || !PROFILE || !('Notification' in window)) return;
@@ -872,7 +870,6 @@ function pushAuto(){
     document.addEventListener('click', once, true);
   }
 }
-try { if (localStorage.getItem('fleetPush') && ('Notification' in window) && Notification.permission === 'granted') bellShow(true); } catch(e) {}
 if ('serviceWorker' in navigator) { window.addEventListener('load', function(){ navigator.serviceWorker.register('firebase-messaging-sw.js').catch(function(){}); }); }
 </script>
 </body>
