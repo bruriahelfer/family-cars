@@ -92,32 +92,45 @@ async function sendOne(pid, tok, t, title, body, link) {
   return false;
 }
 
-const when = r => r.rec ? 'יום קבוע' : (r.date || '');
+const CARS = { niro: 'קיה נירו', picanto: 'קיה פיקנטו', any: 'רכב כלשהו', both: 'שני הרכבים' };
+const PARTS = { morning: 'בוקר', noon: 'צהרים', evening: 'ערב' };
+const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+// 2026-12-09 -> 09.12.2026
+const dmy = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : (s || ''); };
+const when = r => r.rec
+  ? 'כל יום ' + (Array.isArray(r.dows) ? r.dows : []).map(i => DAYS[i]).filter(Boolean).join(', ')
+  : dmy(r.date);
+// תיאור קצר של הבקשה: רכב · מתי · חלק ביום · סיבה
+const describe = r => [CARS[r.car] || '', when(r), r.part ? PARTS[r.part] : (r.parent ? '' : 'כל היום'), r.reason || '']
+  .filter(Boolean).join(' · ');
 const hasOk = r => r.status === 'approved' || !!(r.ok && Object.keys(r.ok).length);
+const approvers = r => [r.ok && r.ok.mom ? 'אמא' : '', r.ok && r.ok.dad ? 'אבא' : ''].filter(Boolean).join(' ו');
 
 // מחזיר { filter, title, body } או null אם אין מה לשלוח. הטקסט נבנה תמיד מהנתונים שב-Firestore, לא ממה שהדפדפן שלח.
 async function build(pid, tok, kind, id) {
   if (kind === 'ext') {
-    const v = await getDoc(pid, tok, 'vehicles', id, ['ext', 'retBy']);
+    const v = await getDoc(pid, tok, 'vehicles', id, ['ext', 'retBy', 'name']);
     if (!v || !v.ext || !v.retBy) return null;
-    return { filter: t => t.name === v.retBy, title: 'בקשת הארכה', body: (v.ext.by || '') + ' מבקש עד ' + (v.ext.txt || '') };
+    return { filter: t => t.name === v.retBy, title: 'בקשת הארכה מ' + (v.ext.by || ''),
+      body: [CARS[id] || v.name || '', 'להחזיר עד ' + (v.ext.txt || '')].filter(Boolean).join(' · ') };
   }
   const r = await getDoc(pid, tok, 'requests', id);
   if (!r || !r.by) return null;
   if (kind === 'new') {
     if (r.car === 'anyweek' || r.rejected || !(Date.now() - (r.at || 0) < 10 * 60 * 1000)) return null;
-    const body = r.by + ' · ' + when(r) + (r.reason ? ' · ' + r.reason : '');
+    const title = 'בקשת רכב מ' + r.by, body = describe(r);
     return r.parent
-      ? { filter: t => t.role === 'parent' && t.name !== r.by, title: 'בקשת רכב מהורה', body }
-      : { filter: t => t.role === 'parent', title: 'בקשת רכב חדשה', body };
+      ? { filter: t => t.role === 'parent' && t.name !== r.by, title, body }
+      : { filter: t => t.role === 'parent', title, body };
   }
   if (kind === 'rejected') {
     if (!r.rejected) return null;
-    return { filter: t => t.name === r.by, title: 'הבקשה נדחתה', body: when(r) };
+    return { filter: t => t.name === r.by, title: 'הבקשה שלך נדחתה על ידי ' + r.rejected, body: describe(r) };
   }
   if (kind === 'approved') {
     if (r.rejected || !hasOk(r)) return null;
-    return { filter: t => t.name === r.by, title: 'הבקשה אושרה ✓', body: when(r) };
+    const who = approvers(r);
+    return { filter: t => t.name === r.by, title: 'הבקשה שלך אושרה ✓' + (who ? ' על ידי ' + who : ''), body: describe(r) };
   }
   return null;
 }

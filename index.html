@@ -767,8 +767,7 @@ function withProfile(cb){ if (PROFILE) cb(PROFILE); else askProfile(cb); }
 function renderProfile(){
   var p = document.getElementById('prof'); p.replaceChildren();
   if (!PROFILE) return;
-  p.append('שלום, ' + PROFILE.name + ' ',
-    h('button', {class:'del', style:'color:var(--ac)', onclick:function(){ askProfile(); }}, ['שינוי']));
+  p.append('שלום, ' + PROFILE.name);   // המשתמש נבחר פעם אחת ונשאר קבוע במכשיר
 }
 function askProfile(cb){
   var err = h('div', {class:'mut', style:'color:var(--no)'});
@@ -778,11 +777,14 @@ function askProfile(cb){
     h('div', {class:'card', style:'width:100%;max-width:380px;margin:0'}, [
       h('div', {class:'name', style:'margin-bottom:10px'}, ['ברוך הבא, כמה פרטים בבקשה']),
       h('div', {class:'row'}, [nm]), err,
+      h('div', {class:'mut', style:'margin-top:8px'}, ['הבחירה קבועה במכשיר הזה ואי אפשר לשנות אותה אחר כך.']),
       h('button', {class:'pri', style:'margin-top:10px', onclick:function(){
-        if (!nm.value.trim()) { err.textContent = 'צריך להזין שם'; return; }
+        if (!nm.value.trim()) { err.textContent = 'צריך לבחור שם'; return; }
+        if (PROFILE) { ov.remove(); return; }
         PROFILE = {name:nm.value.trim()};
         try { localStorage.setItem('fleetProfile', JSON.stringify(PROFILE)); } catch(e) {}
         ov.remove(); renderProfile(); render(); if (cb) cb(PROFILE);
+        pushSetup(true);   // הלחיצה הזאת היא ההזדמנות לבקש אישור התראות מהדפדפן
       }}, ['שמור'])
     ])
   ]);
@@ -814,7 +816,7 @@ function listen(coll, store){
     listen('vehicles', vehicles);
     listen('requests', requests);
     listen('plan', plan);
-    pushListen();
+    pushAuto();
   } catch(e) { note('השיתוף בין משתמשים לא זמין כרגע.'); }
 })();
 // התראות שמגיעות כשהאפליקציה פתוחה על המסך: FCM לא מציג אותן לבד
@@ -833,28 +835,44 @@ function pushListen(){
     pushOn = true;
   } catch(e) {}
 }
-function pushSetup(){
-  if (!db) { note('צריך קודם להגדיר את Firebase.'); return; }
-  if (!window.firebase || !firebase.messaging || !('Notification' in window) || !('serviceWorker' in navigator)) { note('הדפדפן הזה לא תומך בהתראות. ב-iPhone צריך להוסיף למסך הבית ולפתוח משם.'); return; }
-  if (!window.VAPID_KEY || /PASTE/.test(window.VAPID_KEY)) { note('חסר VAPID_KEY בקובץ firebase-config.js'); return; }
-  withProfile(function(pf){
-    Notification.requestPermission().then(function(p){
-      if (p !== 'granted') { note('ההתראות לא אושרו בהגדרות הדפדפן.'); return; }
-      return navigator.serviceWorker.register('firebase-messaging-sw.js').then(function(reg){
-        return firebase.messaging().getToken({vapidKey: window.VAPID_KEY, serviceWorkerRegistration: reg});
-      }).then(function(tok){
-        if (!tok) { note('לא התקבל מזהה התראות.'); return; }
-        return db.doc('tokens/' + tok).set({token:tok, name:pf.name, role: isApprover() ? 'parent' : 'kid', at:Date.now()}).then(function(){
-          try { localStorage.setItem('fleetPush', '1'); } catch(e) {}
-          document.getElementById('bell').textContent = '🔔✓';
-          note('ההתראות הופעלו ✓');
-          pushListen();
-        });
+// ההתראות מופעלות לבד. quiet=true: ניסיון אוטומטי בלי הודעות שגיאה. הפעמון מוצג רק כשההתראות לא פעילות
+function pushSetup(quiet){
+  var say = function(t){ if (!quiet) note(t); };
+  if (!db) { say('צריך קודם להגדיר את Firebase.'); return; }
+  if (!window.firebase || !firebase.messaging || !('Notification' in window) || !('serviceWorker' in navigator)) { say('הדפדפן הזה לא תומך בהתראות. ב-iPhone צריך להוסיף למסך הבית ולפתוח משם.'); return; }
+  if (!window.VAPID_KEY || /PASTE/.test(window.VAPID_KEY)) { say('חסר VAPID_KEY בקובץ firebase-config.js'); return; }
+  if (!PROFILE) { if (!quiet) askProfile(); return; }
+  if (Notification.permission === 'denied') { say('ההתראות חסומות. צריך לאפשר אותן בהגדרות הדפדפן או הטלפון עבור האתר הזה.'); return; }
+  var pf = PROFILE;
+  Notification.requestPermission().then(function(p){
+    if (p !== 'granted') { say('ההתראות לא אושרו.'); return; }
+    return navigator.serviceWorker.register('firebase-messaging-sw.js').then(function(reg){
+      return firebase.messaging().getToken({vapidKey: window.VAPID_KEY, serviceWorkerRegistration: reg});
+    }).then(function(tok){
+      if (!tok) { say('לא התקבל מזהה התראות.'); return; }
+      pushListen(); bellShow(true);
+      // כותבים ל-Firestore רק כשהמזהה חדש או פעם ביום, לא בכל פתיחה
+      var key = tok + '|' + pf.name, last = null;
+      try { last = JSON.parse(localStorage.getItem('fleetPush')); } catch(e) {}
+      if (last && last.k === key && Date.now() - last.at < 86400000) return;
+      return db.doc('tokens/' + tok).set({token:tok, name:pf.name, role: isApprover() ? 'parent' : 'kid', at:Date.now()}).then(function(){
+        try { localStorage.setItem('fleetPush', JSON.stringify({k:key, at:Date.now()})); } catch(e) {}
+        say('ההתראות הופעלו ✓');
       });
-    }).catch(function(e){ note('שגיאה בהפעלת התראות: ' + (e && e.message || e)); });
-  });
+    });
+  }).catch(function(e){ bellShow(false); say('שגיאה בהפעלת התראות: ' + (e && e.message || e)); });
 }
-try { if (localStorage.getItem('fleetPush')) document.getElementById('bell').textContent = '🔔✓'; } catch(e) {}
+function bellShow(on){ document.getElementById('bell').style.display = on ? 'none' : ''; }
+// בכל פתיחה: אם כבר יש אישור, נרשמים מיד. אם עוד לא נשאלה השאלה, מבקשים אישור בנגיעה הראשונה במסך (הדפדפן דורש נגיעה)
+function pushAuto(){
+  if (!db || !PROFILE || !('Notification' in window)) return;
+  if (Notification.permission === 'granted') pushSetup(true);
+  else if (Notification.permission === 'default') {
+    var once = function(){ document.removeEventListener('click', once, true); if (PROFILE) pushSetup(true); };
+    document.addEventListener('click', once, true);
+  }
+}
+try { if (localStorage.getItem('fleetPush') && ('Notification' in window) && Notification.permission === 'granted') bellShow(true); } catch(e) {}
 if ('serviceWorker' in navigator) { window.addEventListener('load', function(){ navigator.serviceWorker.register('firebase-messaging-sw.js').catch(function(){}); }); }
 </script>
 </body>
