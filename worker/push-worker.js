@@ -82,7 +82,9 @@ async function sendOne(pid, tok, t, title, body, link) {
   const res = await fetch('https://fcm.googleapis.com/v1/projects/' + pid + '/messages:send', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: { token: t.token, notification: { title, body }, webpush: { fcm_options: { link } } } })
+    body: JSON.stringify({ message: { token: t.token, notification: { title, body },
+      // Urgency high: הטלפון מעיר את עצמו ומציג מיד, גם כשהאפליקציה סגורה והמכשיר במצב חיסכון. TTL: לשמור יום אם המכשיר כבוי
+      webpush: { headers: { Urgency: 'high', TTL: '86400' }, fcm_options: { link } } } })
   });
   if (res.ok) return true;
   // מזהה שכבר לא קיים (האפליקציה הוסרה או ההרשאה בוטלה): מוחקים אותו
