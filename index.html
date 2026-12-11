@@ -139,6 +139,33 @@ function del(coll, id){
   delete store[id]; render();
   if (db) { try { db.doc(coll + '/' + id).delete(); } catch(e){} }
 }
+// מחיקת בקשה לגמרי (לא דחייה): היא נעלמת אצל כולם
+function delReq(id){
+  var r = requests[id];
+  if (r && r.rec) releaseHold(r);
+  delete requests[id]; render();
+  if (db) { try { db.doc('requests/' + id).delete(); } catch(e){} }
+}
+// מתי הבקשה אושרה: האישור הראשון של אחד ההורים. בבקשות ישנות בלי שעת אישור: מתי נשלחה
+function approvedAt(r){
+  var o = r.ok || {}, ts = [o.mom, o.dad].filter(function(x){ return x > 1e12; });
+  return ts.length ? Math.min.apply(null, ts) : (r.at || 0);
+}
+// בקשות חד פעמיות מאושרות שעבר יום מאז האישור וגם התאריך שלהן כבר עבר. בקשות קבועות לא נמחקות לבד
+function purgeIds(){
+  var now = Date.now();
+  return Object.keys(requests).filter(function(id){
+    var r = requests[id];
+    return !!r && !r.rec && !r.rejected && isApproved(r) && now - approvedAt(r) >= 86400000 && reqWhen(r).getTime() < now;
+  });
+}
+function purgeApproved(){
+  if (!db) return;
+  var ids = purgeIds(); if (!ids.length) return;
+  ids.forEach(function(id){ delete requests[id]; try { db.doc('requests/' + id).delete(); } catch(e){} });
+  render();
+}
+setInterval(purgeApproved, 600000);
 function note(t){ var n = document.getElementById('note'); n.replaceChildren(); if (t) n.append(h('div', {class:'note'}, [t])); }
 function driverName(id){ return drivers[id] ? drivers[id].name : ''; }
 
@@ -542,6 +569,9 @@ function recCard(id, r){
       if (db) { try { db.doc('requests/' + id).delete(); } catch(e){} }
     } else save('requests', id, Object.assign({}, r, {rejected:me}));
   }}, [mine ? 'בטל לצמיתות' : 'דחה לצמיתות']));
+  if (isApprover() && apprv && !mine && !rej) btns.push(h('button', {class:'del', onclick:function(){
+    if (confirm('למחוק את הבקשה הקבועה המאושרת של ' + r.by + '?')) delReq(id);
+  }}, ['מחק']));
   var stText = rej ? 'נדחתה על ידי ' + r.rejected
     : (ra ? (!nx ? 'אין מופעים קרובים' : (!hasOcc ? 'הרכב ייבחר על ידי ' + r.by + ' יום לפני' + ((oc && oc.rejectedBy) ? ' · הבחירה הקודמת נדחתה על ידי ' + oc.rejectedBy : '') : (apprv ? 'אושר' : (r.parent ? 'ממתין לאישור' : 'ממתין לאישור של אחד ההורים'))))
     : (apprv ? 'אושרה (אישור חד פעמי)' : (r.parent ? 'ממתינה לאישור' : 'ממתינה לאישור של אחד ההורים')));
@@ -655,6 +685,10 @@ function requestsView(){
     var rejectBtn = (isApprover() && !r.parent && !r.rejected) ? h('button', {class:'del', onclick:function(){
       save('requests', p[0], Object.assign({}, r, {rejected:PROFILE.name}));
     }}, ['דחה']) : '';
+    // הורה יכול למחוק בקשה מאושרת של מישהו אחר (את שלו הוא מבטל ב"בטל")
+    var delBtn = (isApprover() && approved && !mine) ? h('button', {class:'del', onclick:function(){
+      if (confirm('למחוק את הבקשה המאושרת של ' + r.by + '?')) delReq(p[0]);
+    }}, ['מחק']) : '';
     var holder = (!r.parent && !r.rec) ? parentHolder(resolveCar(r), r.date) : '';
     var stText = r.rejected ? 'נדחתה על ידי ' + r.rejected : (r.parent ? (approved ? 'אושר' : 'ממתין לאישור') : (approved ? 'הבקשה אושרה' : (holder ? 'הרכב אצל ' + holder + ' באותו זמן · ממתין לאישור של אחד ההורים' : 'ממתין לאישור של אחד ההורים')));
     var reqCard = h('div', {class:'card'}, [h('div', {class:'row'}, [
@@ -670,7 +704,7 @@ function requestsView(){
         ]),
         h('div', {style:'margin-top:4px;font-weight:700;color:' + (r.rejected ? 'var(--no)' : (approved ? 'var(--ok)' : 'var(--out)'))}, [stText])
       ]),
-      h('div', {class:'row'}, [approveBtn, unApproveBtn, rejectBtn, cancelBtn])
+      h('div', {class:'row'}, [approveBtn, unApproveBtn, rejectBtn, cancelBtn, delBtn])
     ])]);
     (r.parent ? parCards : kidCards).push(reqCard);
   });
@@ -783,6 +817,7 @@ function listen(coll, store){
     Object.keys(store).forEach(function(k){ delete store[k]; });
     Object.assign(store, next);
     render();
+    if (store === requests) purgeApproved();
   }, function(){ clearTimeout(t); note('לא ניתן לטעון נתונים משותפים.'); });
 }
 (async function(){
