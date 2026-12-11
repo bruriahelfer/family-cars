@@ -102,10 +102,9 @@ function save(coll, id, data){
   var ev = null;
   try { ev = pushEvent(coll, store[id], data); } catch(e) {}
   store[id] = data; render();
-  if (!db) { if (coll === 'requests') setTimeout(applyClaims, 0); return; }
+  if (!db) return;
   try { db.doc(coll + '/' + id).set(data).then(function(){ if (ev) pushSend(ev, id); }).catch(function(){ note('השמירה נכשלה. ייתכן שאין לך הרשאת עריכה.'); }); }
   catch(e){ note('השמירה נכשלה.'); }
-  if (coll === 'requests') setTimeout(applyClaims, 0);
 }
 // איזו התראה צריך לשלוח בעקבות השמירה (אם בכלל): בקשה חדשה, אישור, דחייה או בקשת הארכה
 function pushEvent(coll, prev, data){
@@ -192,7 +191,7 @@ function vehiclesView(vs){
         v.insBy ? h('div', {style:'font-weight:400;font-size:.85rem'}, ['הופעל על ידי ' + v.insBy]) : ''
       ]));
     }
-    if (st === 'no' && v.hold === 'fixed') extra.push(h('div', {class:'mut'}, ['🔁 יום קבוע · תפוס עד ביטול או אישור בקשה אחרת']));
+    if (st === 'no' && v.hold === 'fixed') extra.push(h('div', {class:'mut'}, ['🔁 יום קבוע · תפוס עד שמחזירים את הרכב']));
     var need = null;
     Object.keys(requests).forEach(function(k){
       var rq = requests[k];
@@ -457,46 +456,12 @@ function planView(){
   return box;
 }
 function resolveCar(r){ return (r.car === 'niro' || r.car === 'picanto') ? r.car : (r.assigned || ''); }
-var claiming = false;
-function takeCar(car, by, kind){
-  var fx = FIXED.filter(function(x){ return x[0] === car; })[0];
-  var v = Object.assign({name: fx ? fx[1] : '', plate:'לבן', status:'home', driverId:''}, vehicles[car] || {});
-  var heldFixed = v.status === 'no' && v.hold === 'fixed';
-  if (v.status === 'no' && v.takenBy && !(heldFixed && kind !== 'fixed')) return;
-  var d = Object.assign({}, v, {status:'no', takenBy:by, driverId:'', hold: kind === 'fixed' ? 'fixed' : ''});
-  if (needsIns(by) && (v.insStart || 0) + 86400000 <= Date.now()) { d.insStart = Date.now(); d.insBy = by; }
-  save('vehicles', car, d);
-}
+// בקשה מאושרת לא תופסת את הרכב לבד: מי שלוקח אותו בפועל לוחץ "לקחתי את האוטו".
+// releaseHold משחרר רכב שנתפס אוטומטית בגרסה הקודמת (hold === 'fixed')
 function releaseHold(r){
   var car = reqCarOn(r, ymd(new Date())), v = vehicles[car];
   if (v && v.status === 'no' && v.hold === 'fixed' && v.takenBy === r.by) save('vehicles', car, Object.assign({}, v, {status:'home', takenBy:'', hold:'', driverId:''}));
 }
-function applyClaims(){
-  if (claiming) return; claiming = true;
-  try {
-    var today = ymd(new Date()), dw = new Date().getDay();
-    Object.keys(requests).forEach(function(id){
-      var r = requests[id];
-      if (!r || r.rejected || (!r.rec && r.applied)) return;
-      if (r.rec) {
-        var rc = reqCarOn(r, today);
-        if (!rc || !approvedOn(r, today)) return;
-        if (!r.dows || r.dows.indexOf(dw) < 0 || (r.skips && r.skips[today]) || (r.done && r.done[today]) || (r.start && r.start > today)) return;
-        takeCar(rc, r.by, 'fixed');
-        var dn = {}; dn[today] = true;
-        save('requests', id, Object.assign({}, r, {done:dn}));
-        return;
-      }
-      var car = resolveCar(r);
-      if (!car || !isApproved(r) || r.date !== today) return;
-      if (reqWhen(r).getTime() < Date.now() - 3600000) return;
-      if (!r.parent && !parentBusy(car, today) && !(vehicles[car] && vehicles[car].hold === 'fixed')) return;
-      takeCar(car, r.by, '');
-      save('requests', id, Object.assign({}, r, {applied:true}));
-    });
-  } finally { claiming = false; }
-}
-setInterval(applyClaims, 60000);
 function reqWhen(r){
   if (r.rec) return new Date(Date.now() + 31536000000);
   if (!r.part && r.time) return new Date(r.date + 'T' + r.time);
@@ -817,7 +782,7 @@ function listen(coll, store){
     snap.docs.forEach(function(d){ next[d.id] = d.data(); });
     Object.keys(store).forEach(function(k){ delete store[k]; });
     Object.assign(store, next);
-    render(); applyClaims();
+    render();
   }, function(){ clearTimeout(t); note('לא ניתן לטעון נתונים משותפים.'); });
 }
 (async function(){
