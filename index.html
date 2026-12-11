@@ -835,12 +835,13 @@ function listen(coll, store){
   } catch(e) { note('השיתוף בין משתמשים לא זמין כרגע.'); }
 })();
 // התראות שמגיעות כשהאפליקציה פתוחה על המסך: FCM לא מציג אותן לבד
-var pushOn;
+var pushOn, pushGot = 0;   // pushGot: מתי הגיעה ההתראה האחרונה כשהאפליקציה פתוחה
 function pushListen(){
   if (pushOn || !db || !window.firebase || !firebase.messaging || !('Notification' in window) || !('serviceWorker' in navigator) || Notification.permission !== 'granted') return;
   try {
     firebase.messaging().onMessage(function(m){
       var n = (m && m.notification) || {};
+      pushGot = Date.now();
       if (!n.title && !n.body) return;
       note((n.title || '') + (n.title && n.body ? ': ' : '') + (n.body || ''));
       navigator.serviceWorker.ready.then(function(reg){
@@ -854,13 +855,21 @@ function pushListen(){
 // בדיקה יזומה: רושמת את המכשיר מחדש, מציגה כל שגיאה, ומבקשת מהשרת לשלוח התראת בדיקה למכשיר הזה בלבד
 function pushTest(){
   note('בודק התראות…');
+  var t0 = Date.now();
   pushSetup(false, function(tok){
     var u = window.PUSH_URL;
     if (!u || /PASTE/.test(u)) { note('חסר PUSH_URL בקובץ firebase-config.js'); return; }
     fetch(u, {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({kind:'test', token:tok})})
       .then(function(r){ return r.json(); })
       .then(function(j){
-        if (j.sent) note('המכשיר רשום ונשלחה התראת בדיקה ✓ אם היא לא מופיעה תוך דקה, ההתראות של הדפדפן או האפליקציה כבויות בהגדרות הטלפון.');
+        if (j.sent) {
+          // האפליקציה פתוחה, אז ההתראה אמורה להגיע ל-onMessage. כך מבדילים בין "לא הגיעה למכשיר" לבין "הגיעה אבל הטלפון לא מציג"
+          note('המכשיר רשום ונשלחה התראת בדיקה. ממתין שתגיע למכשיר…');
+          var tries = 0, iv = setInterval(function(){
+            if (pushGot >= t0) { clearInterval(iv); note('ההתראה הגיעה למכשיר ✓ אם היא לא קפצה למעלה, הטלפון מסתיר אותה: הגדרות > התראות > התראות מאפליקציות > Chrome (ואם האפליקציה מותקנת, גם "הרכבים") > להפעיל, ולבחור "התראה" ולא "שקט". לבדוק גם שמצב "נא לא להפריע" כבוי.'); }
+            else if (++tries >= 20) { clearInterval(iv); note('ההתראה נשלחה אבל לא הגיעה למכשיר תוך 20 שניות. בדוק שיש אינטרנט, ש-Chrome לא נמצא ב"אפליקציות במצב שינה" (הגדרות > סוללה > מגבלות שימוש ברקע), ונסה שוב.'); }
+          }, 1000);
+        }
         else if (j.error === 'bad request') note('המכשיר רשום ✓ אבל השרת ב-Cloudflare ישן: צריך להדביק שם מחדש את worker/push-worker.js');
         else note('השרת לא הצליח לשלוח: ' + (j.detail || j.error || 'סיבה לא ידועה'));
       })
