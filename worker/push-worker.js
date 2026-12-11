@@ -78,14 +78,18 @@ async function listTokens(pid, tok) {
   return out;
 }
 
-async function sendOne(pid, tok, t, title, body, link) {
-  const res = await fetch('https://fcm.googleapis.com/v1/projects/' + pid + '/messages:send', {
+function fcmSend(pid, tok, token, title, body, link) {
+  return fetch('https://fcm.googleapis.com/v1/projects/' + pid + '/messages:send', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: { token: t.token, notification: { title, body },
+    body: JSON.stringify({ message: { token, notification: { title, body },
       // Urgency high: הטלפון מעיר את עצמו ומציג מיד, גם כשהאפליקציה סגורה והמכשיר במצב חיסכון. TTL: לשמור יום אם המכשיר כבוי
       webpush: { headers: { Urgency: 'high', TTL: '86400' }, fcm_options: { link } } } })
   });
+}
+
+async function sendOne(pid, tok, t, title, body, link) {
+  const res = await fcmSend(pid, tok, t.token, title, body, link);
   if (res.ok) return true;
   // מזהה שכבר לא קיים (האפליקציה הוסרה או ההרשאה בוטלה): מוחקים אותו
   if (res.status === 404) {
@@ -165,6 +169,19 @@ export default {
     try {
       const sa = JSON.parse(env.SERVICE_ACCOUNT);
       const p = JSON.parse(await req.text());
+      // בדיקה יזומה מהאפליקציה: שולחים רק למכשיר שביקש, ומחזירים את הסיבה המדויקת אם נכשל
+      if (p.kind === 'test') {
+        const token = String(p.token || '');
+        if (token.length < 20 || token.length > 4096) return reply({ error: 'bad request' }, 400);
+        const at = await accessToken(sa);
+        const t = (await listTokens(sa.project_id, at)).find(x => x.token === token);
+        if (!t) return reply({ sent: 0, error: 'unregistered', detail: 'המכשיר לא רשום ב-Firestore. בדוק ש-firestore.rules פורסם.' });
+        const res = await fcmSend(sa.project_id, at, token, 'בדיקת התראות ✓', 'ההתראות עובדות במכשיר של ' + (t.name || ''), appUrl);
+        if (res.ok) return reply({ sent: 1 });
+        let detail = String(res.status);
+        try { const j = await res.json(); if (j.error) detail += ' ' + (j.error.status || '') + ': ' + (j.error.message || ''); } catch (e) {}
+        return reply({ sent: 0, error: 'fcm', detail });
+      }
       const kind = String(p.kind || ''), id = String(p.id || ''), d = String(p.d || '');
       if (!/^(new|approved|rejected|ext)$/.test(kind) || !/^[\w-]{1,64}$/.test(id) || !/^(\d{4}-\d{2}-\d{2})?$/.test(d)) return reply({ error: 'bad request' }, 400);
       const tok = await accessToken(sa);

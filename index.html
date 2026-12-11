@@ -773,7 +773,8 @@ function withProfile(cb){ if (PROFILE) cb(PROFILE); else askProfile(cb); }
 function renderProfile(){
   var p = document.getElementById('prof'); p.replaceChildren();
   if (!PROFILE) return;
-  p.append('שלום, ' + PROFILE.name + ' ', h('button', {class:'swap', onclick:function(){ askProfile(null, true); }}, ['החלף משתמש']));
+  p.append('שלום, ' + PROFILE.name + ' ', h('button', {class:'swap', onclick:function(){ askProfile(null, true); }}, ['החלף משתמש']),
+    ' ', h('button', {class:'swap', onclick:pushTest}, ['🔔 בדיקת התראות']));
 }
 // sw=true: החלפת משתמש במכשיר שכבר נבחר בו משתמש
 function askProfile(cb, sw){
@@ -850,7 +851,23 @@ function pushListen(){
   } catch(e) {}
 }
 // ההתראות מופעלות לבד, בלי כפתור. quiet=true: ניסיון אוטומטי בלי הודעות שגיאה
-function pushSetup(quiet){
+// בדיקה יזומה: רושמת את המכשיר מחדש, מציגה כל שגיאה, ומבקשת מהשרת לשלוח התראת בדיקה למכשיר הזה בלבד
+function pushTest(){
+  note('בודק התראות…');
+  pushSetup(false, function(tok){
+    var u = window.PUSH_URL;
+    if (!u || /PASTE/.test(u)) { note('חסר PUSH_URL בקובץ firebase-config.js'); return; }
+    fetch(u, {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({kind:'test', token:tok})})
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if (j.sent) note('המכשיר רשום ונשלחה התראת בדיקה ✓ אם היא לא מופיעה תוך דקה, ההתראות של הדפדפן או האפליקציה כבויות בהגדרות הטלפון.');
+        else if (j.error === 'bad request') note('המכשיר רשום ✓ אבל השרת ב-Cloudflare ישן: צריך להדביק שם מחדש את worker/push-worker.js');
+        else note('השרת לא הצליח לשלוח: ' + (j.detail || j.error || 'סיבה לא ידועה'));
+      })
+      .catch(function(){ note('אין תקשורת עם שרת ההתראות (Cloudflare). בדוק ש-APP_URL שם זהה לכתובת האפליקציה.'); });
+  });
+}
+function pushSetup(quiet, done){
   var say = function(t){ if (!quiet) note(t); };
   if (!db) { say('צריך קודם להגדיר את Firebase.'); return; }
   if (!window.firebase || !firebase.messaging || !('Notification' in window) || !('serviceWorker' in navigator)) { say('הדפדפן הזה לא תומך בהתראות. ב-iPhone צריך להוסיף למסך הבית ולפתוח משם.'); return; }
@@ -861,6 +878,9 @@ function pushSetup(quiet){
   Notification.requestPermission().then(function(p){
     if (p !== 'granted') { say('ההתראות לא אושרו.'); return; }
     return navigator.serviceWorker.register('firebase-messaging-sw.js').then(function(reg){
+      // בהתקנה ראשונה ה-service worker עוד לא פעיל, ובלי זה הרישום להתראות נכשל בשקט
+      return navigator.serviceWorker.ready.then(function(){ return reg; });
+    }).then(function(reg){
       return firebase.messaging().getToken({vapidKey: window.VAPID_KEY, serviceWorkerRegistration: reg});
     }).then(function(tok){
       if (!tok) { say('לא התקבל מזהה התראות.'); return; }
@@ -868,10 +888,11 @@ function pushSetup(quiet){
       // כותבים ל-Firestore רק כשהמזהה חדש או פעם ביום, לא בכל פתיחה
       var key = tok + '|' + pf.name, last = null;
       try { last = JSON.parse(localStorage.getItem('fleetPush')); } catch(e) {}
-      if (last && last.k === key && Date.now() - last.at < 86400000) return;
+      if (quiet && last && last.k === key && Date.now() - last.at < 86400000) return;
       return db.doc('tokens/' + tok).set({token:tok, name:pf.name, role: isApprover() ? 'parent' : 'kid', at:Date.now()}).then(function(){
         try { localStorage.setItem('fleetPush', JSON.stringify({k:key, at:Date.now()})); } catch(e) {}
         say('ההתראות הופעלו ✓');
+        if (done) done(tok);
       });
     });
   }).catch(function(e){ say('שגיאה בהפעלת התראות: ' + (e && e.message || e)); });
