@@ -79,12 +79,15 @@ async function listTokens(pid, tok) {
 }
 
 function fcmSend(pid, tok, token, title, body, link) {
+  // badge: האייקון הקטן בשורת ההתראות באנדרואיד (אוטו במקום הפעמון של Chrome). icon: התמונה בתוך ההתראה
+  const base = link.endsWith('/') ? link : link + '/';
+  const notification = { icon: base + 'icons/icon-192.png', badge: base + 'icons/badge-96.png' };
   return fetch('https://fcm.googleapis.com/v1/projects/' + pid + '/messages:send', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
     body: JSON.stringify({ message: { token, notification: { title, body },
       // Urgency high: הטלפון מעיר את עצמו ומציג מיד, גם כשהאפליקציה סגורה והמכשיר במצב חיסכון. TTL: לשמור יום אם המכשיר כבוי
-      webpush: { headers: { Urgency: 'high', TTL: '86400' }, fcm_options: { link } } } })
+      webpush: { headers: { Urgency: 'high', TTL: '86400' }, notification, fcm_options: { link } } } })
   });
 }
 

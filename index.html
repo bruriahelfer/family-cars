@@ -845,7 +845,7 @@ function pushListen(){
       if (!n.title && !n.body) return;
       note((n.title || '') + (n.title && n.body ? ': ' : '') + (n.body || ''));
       navigator.serviceWorker.ready.then(function(reg){
-        return reg.showNotification(n.title || '', {body: n.body || '', icon: 'icons/icon-192.png'});
+        return reg.showNotification(n.title || '', {body: n.body || '', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png'});
       }).catch(function(){});
     });
     pushOn = true;
