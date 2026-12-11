@@ -32,6 +32,7 @@ main{max-width:460px;margin:0 auto;padding:10px 14px 28px}
 .ttl{font-family:var(--disp);font-size:1.2rem;line-height:1.1}
 #prof{font-size:.9rem;color:var(--mut);margin-top:2px}
 #prof .del{padding:0 6px;font-size:.9rem}
+#prof .swap{padding:2px 10px;min-height:28px;font-size:.82rem;border-radius:99px;color:var(--mut)}
 h1{font-family:var(--disp);font-weight:400;font-size:1.3rem;margin:6px 0 12px}
 .sum{display:flex;gap:8px;margin-bottom:8px}
 .sum div{flex:1;border-radius:14px;padding:5px 12px;display:flex;align-items:baseline;gap:8px;font-size:.9rem;font-weight:600}
@@ -772,25 +773,33 @@ function withProfile(cb){ if (PROFILE) cb(PROFILE); else askProfile(cb); }
 function renderProfile(){
   var p = document.getElementById('prof'); p.replaceChildren();
   if (!PROFILE) return;
-  p.append('שלום, ' + PROFILE.name);   // המשתמש נבחר פעם אחת ונשאר קבוע במכשיר
+  p.append('שלום, ' + PROFILE.name + ' ', h('button', {class:'swap', onclick:function(){ askProfile(null, true); }}, ['החלף משתמש']));
 }
-function askProfile(cb){
+// sw=true: החלפת משתמש במכשיר שכבר נבחר בו משתמש
+function askProfile(cb, sw){
+  if (document.getElementById('profOv')) return;
   var err = h('div', {class:'mut', style:'color:var(--no)'});
   var nm = h('select', {}, [h('option', {value:''}, ['מי אתה?'])].concat(NAMES.map(function(n){ return h('option', {value:n}, [n]); })));
   nm.value = PROFILE ? PROFILE.name : '';
-  var ov = h('div', {style:'position:fixed;inset:0;background:rgba(15,23,29,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50'}, [
+  var ov = h('div', {id:'profOv', style:'position:fixed;inset:0;background:rgba(15,23,29,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50'}, [
     h('div', {class:'card', style:'width:100%;max-width:380px;margin:0'}, [
-      h('div', {class:'name', style:'margin-bottom:10px'}, ['ברוך הבא, כמה פרטים בבקשה']),
+      h('div', {class:'name', style:'margin-bottom:10px'}, [sw ? 'החלפת משתמש' : 'ברוך הבא, כמה פרטים בבקשה']),
       h('div', {class:'row'}, [nm]), err,
-      h('div', {class:'mut', style:'margin-top:8px'}, ['הבחירה קבועה במכשיר הזה ואי אפשר לשנות אותה אחר כך.']),
-      h('button', {class:'pri', style:'margin-top:10px', onclick:function(){
-        if (!nm.value.trim()) { err.textContent = 'צריך לבחור שם'; return; }
-        if (PROFILE) { ov.remove(); return; }
-        PROFILE = {name:nm.value.trim()};
-        try { localStorage.setItem('fleetProfile', JSON.stringify(PROFILE)); } catch(e) {}
-        ov.remove(); renderProfile(); render(); if (cb) cb(PROFILE);
-        pushSetup(true);   // הלחיצה הזאת היא ההזדמנות לבקש אישור התראות מהדפדפן
-      }}, ['שמור'])
+      h('div', {class:'mut', style:'margin-top:8px'}, [sw ? 'ההתראות במכשיר הזה יעברו למשתמש שתבחר.' : 'אפשר להחליף משתמש אחר כך, בראש המסך.']),
+      h('div', {class:'row', style:'margin-top:10px'}, [
+        h('button', {class:'pri', onclick:function(){
+          if (!nm.value.trim()) { err.textContent = 'צריך לבחור שם'; return; }
+          if (PROFILE && !sw) { ov.remove(); return; }
+          if (PROFILE && PROFILE.name === nm.value.trim()) { ov.remove(); return; }
+          PROFILE = {name:nm.value.trim()};
+          try { localStorage.setItem('fleetProfile', JSON.stringify(PROFILE)); } catch(e) {}
+          // טפסים פתוחים שייכים למשתמש הקודם ('any' / 'both' קיימים רק לחלק מהמשתמשים)
+          reqCar = 'niro'; reqReason = ''; taking = null; takeName = ''; takeIns = '';
+          ov.remove(); renderProfile(); render(); if (cb) cb(PROFILE);
+          pushSetup(true);   // הלחיצה הזאת היא ההזדמנות לבקש אישור התראות מהדפדפן, ובהחלפה: לרשום את המכשיר על השם החדש
+        }}, ['שמור']),
+        sw ? h('button', {onclick:function(){ ov.remove(); }}, ['ביטול']) : ''
+      ])
     ])
   ]);
   document.body.append(ov);
