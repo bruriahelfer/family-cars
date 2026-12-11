@@ -123,6 +123,13 @@ async function build(pid, tok, kind, id, d) {
     return { filter: t => t.name === v.retBy, title: 'בקשת הארכה מ' + (v.ext.by || ''),
       body: [CARS[id] || v.name || '', 'להחזיר עד ' + (v.ext.txt || '')].filter(Boolean).join(' · ') };
   }
+  if (kind === 'ret') {   // הורה ביקש שהרכב יחזור עד שעה מסוימת: מודיעים למי שהרכב אצלו
+    const v = await getDoc(pid, tok, 'vehicles', id, ['retEnd', 'retTxt', 'retBy', 'takenBy', 'status', 'name']);
+    if (!v || v.status !== 'no' || !v.takenBy || !v.retBy || v.takenBy === v.retBy || !(v.retEnd > Date.now())) return null;
+    return { filter: t => t.name === v.takenBy,
+      title: v.retBy + (v.retBy === 'אמא' ? ' ביקשה' : ' ביקש') + ' שהרכב יחזור עד ' + (v.retTxt || ''),
+      body: CARS[id] || v.name || '' };
+  }
   const r = await getDoc(pid, tok, 'requests', id);
   if (!r || !r.by) return null;
   if (kind === 'new') {
@@ -186,7 +193,7 @@ export default {
         return reply({ sent: 0, error: 'fcm', detail });
       }
       const kind = String(p.kind || ''), id = String(p.id || ''), d = String(p.d || '');
-      if (!/^(new|approved|rejected|ext)$/.test(kind) || !/^[\w-]{1,64}$/.test(id) || !/^(\d{4}-\d{2}-\d{2})?$/.test(d)) return reply({ error: 'bad request' }, 400);
+      if (!/^(new|approved|rejected|ext|ret)$/.test(kind) || !/^[\w-]{1,64}$/.test(id) || !/^(\d{4}-\d{2}-\d{2})?$/.test(d)) return reply({ error: 'bad request' }, 400);
       const tok = await accessToken(sa);
       const msg = await build(sa.project_id, tok, kind, id, d);
       if (!msg) return reply({ sent: 0 });

@@ -106,7 +106,7 @@ function save(coll, id, data){
   try { db.doc(coll + '/' + id).set(data).then(function(){ if (ev) pushSend(ev, id); }).catch(function(){ note('השמירה נכשלה. ייתכן שאין לך הרשאת עריכה.'); }); }
   catch(e){ note('השמירה נכשלה.'); }
 }
-// איזו התראה צריך לשלוח בעקבות השמירה (אם בכלל): בקשה חדשה, אישור, דחייה או בקשת הארכה
+// איזו התראה צריך לשלוח בעקבות השמירה (אם בכלל): בקשה חדשה, אישור, דחייה, בקשת הארכה או שעת חזרה
 function pushEvent(coll, prev, data){
   if (coll === 'requests') {
     if (!prev) return data.car === 'anyweek' ? null : {kind:'new'};
@@ -125,6 +125,8 @@ function pushEvent(coll, prev, data){
     if (!isApproved(prev) && isApproved(data)) return {kind:'approved'};
   } else if (coll === 'vehicles') {
     if (data.ext && data.retBy && (!prev || !prev.ext || prev.ext.to !== data.ext.to)) return {kind:'ext'};
+    // הורה קבע (או שינה, או אישר הארכה של) שעת חזרה לרכב שנמצא אצל מישהו אחר: מודיעים למי שמחזיק ברכב
+    if (data.status === 'no' && data.takenBy && data.retBy && data.takenBy !== data.retBy && data.retEnd > Date.now() && (!prev || prev.retEnd !== data.retEnd)) return {kind:'ret'};
   }
   return null;
 }
