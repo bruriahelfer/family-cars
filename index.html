@@ -876,6 +876,15 @@ function pushTest(){
       .catch(function(){ note('אין תקשורת עם שרת ההתראות (Cloudflare). בדוק ש-APP_URL שם זהה לכתובת האפליקציה.'); });
   });
 }
+// האם המנוי הקיים במכשיר נוצר עם ה-VAPID_KEY הנוכחי
+function vapidSame(sub){
+  try {
+    var a = new Uint8Array(sub.options.applicationServerKey), s = '';
+    for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+    var norm = function(x){ return x.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+    return norm(btoa(s)) === norm(window.VAPID_KEY);
+  } catch(e) { return true; }   // דפדפן שלא חושף את המפתח: לא נוגעים במנוי
+}
 function pushSetup(quiet, done){
   var say = function(t){ if (!quiet) note(t); };
   if (!db) { say('צריך קודם להגדיר את Firebase.'); return; }
@@ -889,6 +898,13 @@ function pushSetup(quiet, done){
     return navigator.serviceWorker.register('firebase-messaging-sw.js').then(function(reg){
       // בהתקנה ראשונה ה-service worker עוד לא פעיל, ובלי זה הרישום להתראות נכשל בשקט
       return navigator.serviceWorker.ready.then(function(){ return reg; });
+    }).then(function(reg){
+      // מנוי ישן שנוצר עם מפתח VAPID אחר (למשל לפני שהוחלף פרויקט ה-Firebase) מקבל מזהה תקין, אבל ההתראות לא מגיעות אליו.
+      // מבטלים אותו כדי שייווצר מנוי חדש. בבדיקה יזומה (quiet=false) מחדשים תמיד
+      return reg.pushManager.getSubscription().then(function(sub){
+        if (!sub || (quiet && vapidSame(sub))) return reg;
+        return sub.unsubscribe().then(function(){ return reg; }, function(){ return reg; });
+      }, function(){ return reg; });
     }).then(function(reg){
       return firebase.messaging().getToken({vapidKey: window.VAPID_KEY, serviceWorkerRegistration: reg});
     }).then(function(tok){
