@@ -181,6 +181,7 @@ function render(){
     h('div', {class:'s-no'}, [h('b', {}, [String(cnt.no)]), 'לא זמינים'])
   );
   var view = document.getElementById('view');
+  if (isViewer()) { tab = 'v'; view.replaceChildren(vehiclesView(vs)); return; }
   var pend = isApprover() ? Object.keys(requests).filter(function(k){ return needsMyApproval(requests[k]); }).length : 0;
   var TABS = [['v','רכבים'], ['r','בקשות' + (pend ? ' (' + pend + ')' : '')], ['p','זמינות']];
   var bar = h('div', {class:'tabs'}, TABS.map(function(t){ return h('button', {class: tab === t[0] ? 'on' : '', onclick:function(){ tab = t[0]; render(); }}, [t[1]]); }));
@@ -332,7 +333,9 @@ function vehiclesView(vs){
         });
       }}, ['לקחתי את האוטו']);
     }
-    card = h('div', {class:'card', style: st === 'no' ? 'background:var(--nob);border:1.5px solid var(--nol);padding:10px 12px;margin-bottom:10px' : 'background:var(--okb);border:1.5px solid var(--okl);padding:10px 12px;margin-bottom:10px'}, [h('div', {class:'row', style:'flex-wrap:nowrap;gap:10px'}, [imgBox, h('div', {class:'grow'}, [top])])].concat(extra, [h('div', {class:'row vact', style:'margin-top:8px'}, [act])]));
+    var viewer = isViewer();
+    if (viewer) extra = (st === 'no' && v.takenBy) ? [h('div', {class:'mut'}, ['נלקח על ידי: ' + v.takenBy])] : [];
+    card = h('div', {class:'card', style: st === 'no' ? 'background:var(--nob);border:1.5px solid var(--nol);padding:10px 12px;margin-bottom:10px' : 'background:var(--okb);border:1.5px solid var(--okl);padding:10px 12px;margin-bottom:10px'}, [h('div', {class:'row', style:'flex-wrap:nowrap;gap:10px'}, [imgBox, h('div', {class:'grow'}, [top])])].concat(extra, viewer ? [] : [h('div', {class:'row vact', style:'margin-top:8px'}, [act])]));
     box.append(card);
   });
   return box;
@@ -758,7 +761,10 @@ setInterval(function(){
   });
   if (expired) render();
 }, 1000);
-var NAMES = ['איתי', 'עינת', 'אלעד', 'אמא', 'אבא'];
+var NAMES = ['איתי', 'עינת', 'אלעד', 'אמא', 'אבא', 'רועי'];
+// צופה: רואה רק את סטטוס הרכבים. בלי בקשות, בלי זמינות, בלי כפתורים ובלי התראות
+var VIEWERS = ['רועי'];
+function isViewer(){ return !!PROFILE && VIEWERS.indexOf(PROFILE.name) >= 0; }
 function isApproved(r){
   if (r.rejected) return false;
   // אישור של אחד ההורים מספיק, גם לבקשה של ילד וגם לבקשה של הורה
@@ -774,6 +780,7 @@ function withProfile(cb){ if (PROFILE) cb(PROFILE); else askProfile(cb); }
 function renderProfile(){
   var p = document.getElementById('prof'); p.replaceChildren();
   if (!PROFILE) return;
+  if (isViewer()) { p.append('שלום, ' + PROFILE.name + ' · צפייה בלבד'); return; }
   p.append('שלום, ' + PROFILE.name + ' ', h('button', {class:'swap', onclick:function(){ askProfile(null, true); }}, ['החלף משתמש']),
     ' ', h('button', {class:'swap', onclick:pushTest}, ['🔔 בדיקת התראות']));
 }
@@ -793,6 +800,7 @@ function askProfile(cb, sw){
           if (!nm.value.trim()) { err.textContent = 'צריך לבחור שם'; return; }
           if (PROFILE && !sw) { ov.remove(); return; }
           if (PROFILE && PROFILE.name === nm.value.trim()) { ov.remove(); return; }
+          if (VIEWERS.indexOf(nm.value.trim()) >= 0 && !confirm(nm.value.trim() + ' הוא חשבון צפייה בלבד: רואים רק את סטטוס הרכבים, ובמכשיר הזה לא תהיה אפשרות להחליף משתמש. להמשיך?')) return;
           PROFILE = {name:nm.value.trim()};
           try { localStorage.setItem('fleetProfile', JSON.stringify(PROFILE)); } catch(e) {}
           // טפסים פתוחים שייכים למשתמש הקודם ('any' / 'both' קיימים רק לחלק מהמשתמשים)
@@ -894,6 +902,7 @@ function pushSetup(quiet, done){
   if (!window.VAPID_KEY || /PASTE/.test(window.VAPID_KEY)) { say('חסר VAPID_KEY בקובץ firebase-config.js'); return; }
   if (!PROFILE) { if (!quiet) askProfile(); return; }
   if (Notification.permission === 'denied') { say('ההתראות חסומות. צריך לאפשר אותן בהגדרות הדפדפן או הטלפון עבור האתר הזה.'); return; }
+  if (isViewer() && Notification.permission !== 'granted') return;
   var pf = PROFILE;
   Notification.requestPermission().then(function(p){
     if (p !== 'granted') { say('ההתראות לא אושרו.'); return; }
@@ -916,7 +925,7 @@ function pushSetup(quiet, done){
       var key = tok + '|' + pf.name, last = null;
       try { last = JSON.parse(localStorage.getItem('fleetPush')); } catch(e) {}
       if (quiet && last && last.k === key && Date.now() - last.at < 86400000) return;
-      return db.doc('tokens/' + tok).set({token:tok, name:pf.name, role: isApprover() ? 'parent' : 'kid', at:Date.now()}).then(function(){
+      return db.doc('tokens/' + tok).set({token:tok, name:pf.name, role: isViewer() ? 'viewer' : (isApprover() ? 'parent' : 'kid'), at:Date.now()}).then(function(){
         try { localStorage.setItem('fleetPush', JSON.stringify({k:key, at:Date.now()})); } catch(e) {}
         say('ההתראות הופעלו ✓');
         if (done) done(tok);
