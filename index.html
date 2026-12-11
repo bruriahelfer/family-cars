@@ -572,10 +572,10 @@ function recCard(id, r){
     if (mine) {
       delete requests[id]; render();
       if (db) { try { db.doc('requests/' + id).delete(); } catch(e){} }
-    } else save('requests', id, Object.assign({}, r, {rejected:me}));
+    } else save('requests', id, Object.assign({}, r, {rejected:me, ok:{}, status:'pending'}));
   }}, [mine ? 'בטל לצמיתות' : 'דחה לצמיתות']));
-  if (isApprover() && apprv && !mine && !rej) btns.push(h('button', {class:'del', onclick:function(){
-    if (confirm('למחוק את הבקשה הקבועה המאושרת של ' + r.by + '?')) delReq(id);
+  if (isApprover() && !mine && (apprv || rej)) btns.push(h('button', {class:'del', onclick:function(){
+    if (confirm('למחוק את הבקשה הקבועה של ' + r.by + '?')) delReq(id);
   }}, ['מחק']));
   var stText = rej ? 'נדחתה על ידי ' + r.rejected
     : (ra ? (!nx ? 'אין מופעים קרובים' : (!hasOcc ? 'הרכב ייבחר על ידי ' + r.by + ' יום לפני' + ((oc && oc.rejectedBy) ? ' · הבחירה הקודמת נדחתה על ידי ' + oc.rejectedBy : '') : (apprv ? 'אושר' : (r.parent ? 'ממתין לאישור' : 'ממתין לאישור של אחד ההורים'))))
@@ -586,7 +586,7 @@ function recCard(id, r){
     h('div', {class:'mut'}, ['ביקש: ' + r.by]),
     r.reason ? h('div', {class:'mut'}, ['סיבה: ' + r.reason]) : '',
     nx ? h('div', {class:'mut'}, ['הפעם הבאה: ' + new Date(nx + 'T12:00').toLocaleDateString('he-IL', {weekday:'long', day:'numeric', month:'numeric'}) + (hasOcc ? ' · ' + cname(oc.car) : '')]) : h('div', {class:'mut'}, ['אין מופעים קרובים']),
-    (r.parent || (ra && !hasOcc)) ? '' : h('div', {style:'margin-top:4px;display:flex;gap:6px;flex-wrap:wrap'}, [
+    (rej || r.parent || (ra && !hasOcc)) ? '' : h('div', {style:'margin-top:4px;display:flex;gap:6px;flex-wrap:wrap'}, [
       (okx.mom || !okx.dad) ? h('span', {class:'pill ' + (okx.mom ? 's-home' : 's-no')}, ['אמא: ' + (okx.mom ? 'אישרה ✓' : 'לא אישרה עדיין')]) : '',
       (okx.dad || !okx.mom) ? h('span', {class:'pill ' + (okx.dad ? 's-home' : 's-no')}, ['אבא: ' + (okx.dad ? 'אישר ✓' : 'לא אישר עדיין')]) : ''
     ]),
@@ -688,11 +688,11 @@ function requestsView(){
       if (db) { try { db.doc('requests/' + p[0]).delete(); } catch(e){} }
     }}, ['בטל']) : '';
     var rejectBtn = (isApprover() && !r.parent && !r.rejected) ? h('button', {class:'del', onclick:function(){
-      save('requests', p[0], Object.assign({}, r, {rejected:PROFILE.name}));
+      save('requests', p[0], Object.assign({}, r, {rejected:PROFILE.name, ok:{}, status:'pending'}));
     }}, ['דחה']) : '';
-    // הורה יכול למחוק בקשה מאושרת של מישהו אחר (את שלו הוא מבטל ב"בטל")
-    var delBtn = (isApprover() && approved && !mine) ? h('button', {class:'del', onclick:function(){
-      if (confirm('למחוק את הבקשה המאושרת של ' + r.by + '?')) delReq(p[0]);
+    // הורה יכול למחוק בקשה מאושרת או דחויה של מישהו אחר (את שלו הוא מבטל ב"בטל")
+    var delBtn = (isApprover() && !mine && (approved || r.rejected)) ? h('button', {class:'del', onclick:function(){
+      if (confirm('למחוק את הבקשה של ' + r.by + '?')) delReq(p[0]);
     }}, ['מחק']) : '';
     var holder = (!r.parent && !r.rec) ? parentHolder(resolveCar(r), r.date) : '';
     var stText = r.rejected ? 'נדחתה על ידי ' + r.rejected : (r.parent ? (approved ? 'אושר' : 'ממתין לאישור') : (approved ? 'הבקשה אושרה' : (holder ? 'הרכב אצל ' + holder + ' באותו זמן · ממתין לאישור של אחד ההורים' : 'ממתין לאישור של אחד ההורים')));
@@ -703,7 +703,7 @@ function requestsView(){
         h('div', {class:'mut'}, ['ביקש: ' + r.by]),
         r.reason ? h('div', {class:'mut'}, ['סיבה: ' + r.reason]) : '',
         assignEl,
-        h('div', {style:'margin-top:4px;display:' + (r.parent ? 'none' : 'flex') + ';gap:6px;flex-wrap:wrap'}, [
+        h('div', {style:'margin-top:4px;display:' + ((r.parent || r.rejected) ? 'none' : 'flex') + ';gap:6px;flex-wrap:wrap'}, [
           (ok.mom || !ok.dad) ? h('span', {class:'pill ' + (ok.mom ? 's-home' : 's-no')}, ['אמא: ' + (ok.mom ? 'אישרה ✓' : 'לא אישרה עדיין')]) : '',
           (ok.dad || !ok.mom) ? h('span', {class:'pill ' + (ok.dad ? 's-home' : 's-no')}, ['אבא: ' + (ok.dad ? 'אישר ✓' : 'לא אישר עדיין')]) : ''
         ]),
