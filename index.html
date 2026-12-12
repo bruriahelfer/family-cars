@@ -869,8 +869,12 @@ function pushTest(){
   pushSetup(false, function(tok){
     var u = window.PUSH_URL;
     if (!u || /PASTE/.test(u)) { note('חסר PUSH_URL בקובץ firebase-config.js'); return; }
-    fetch(u, {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({kind:'test', token:tok})})
-      .then(function(r){ return r.json(); })
+    note('המכשיר רשום ✓ מבקש מהשרת לשלוח התראת בדיקה…');
+    // בלי מגבלת זמן, רשת שבולעת את הבקשה משאירה את המסך תקוע
+    var ac = window.AbortController ? new AbortController() : null;
+    var ft = setTimeout(function(){ if (ac) ac.abort(); }, 20000);
+    fetch(u, {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify({kind:'test', token:tok}), signal: ac ? ac.signal : undefined})
+      .then(function(r){ clearTimeout(ft); return r.json(); })
       .then(function(j){
         if (j.sent) {
           // האפליקציה פתוחה, אז ההתראה אמורה להגיע ל-onMessage. כך מבדילים בין "לא הגיעה למכשיר" לבין "הגיעה אבל הטלפון לא מציג"
@@ -904,8 +908,31 @@ function pushSetup(quiet, done){
   if (Notification.permission === 'denied') { say('ההתראות חסומות. צריך לאפשר אותן בהגדרות הדפדפן או הטלפון עבור האתר הזה.'); return; }
   if (isViewer() && Notification.permission !== 'granted') return;
   var pf = PROFILE;
-  Notification.requestPermission().then(function(p){
-    if (p !== 'granted') { say('ההתראות לא אושרו.'); return; }
+  // בבדיקה יזומה מציגים באיזה שלב נמצאים, ואם שלב נתקע יותר מ-20 שניות מסבירים מה לבדוק (בלי זה המסך נשאר על "בודק התראות…" לנצח)
+  var STUCK = {
+    perm: 'הטלפון לא הציג את שאלת אישור ההתראות. לאפשר ידנית: הגדרות הדפדפן > הגדרות אתר > התראות > לאפשר לאתר הזה, ואז לנסות שוב.',
+    sw: 'רכיב ההתראות של האפליקציה לא נטען במכשיר הזה. לבדוק שיש מקום פנוי בטלפון, שלא גולשים בחלון פרטי (גלישה בסתר), ושאין חוסם פרסומות או DNS פרטי. אחר כך לסגור את האפליקציה לגמרי, לפתוח ולנסות שוב.',
+    token: 'הטלפון לא מצליח להירשם לשירות ההתראות של Google. לנסות עם נתונים סלולריים במקום Wi-Fi (יש רשתות שחוסמות את השירות), לכבות VPN / DNS פרטי / חוסם פרסומות, ולעדכן את Chrome ואת Google Play Services. אם לא עוזר: הגדרות > אפליקציות > Chrome > אחסון > ניקוי נתוני האתר, ולפתוח מחדש.',
+    save: 'המכשיר נרשם להתראות אבל אין חיבור למסד הנתונים (Firebase). לבדוק את האינטרנט, לנסות נתונים סלולריים במקום Wi-Fi, ולנסות שוב.'
+  };
+  var stage = '', wd = null;
+  var step = function(s, t){
+    stage = s;
+    if (quiet) return;
+    clearTimeout(wd);
+    if (!s) return;
+    note('בודק התראות… ' + t);
+    wd = setTimeout(function(){ if (stage === s) { stage = 'dead'; note('הבדיקה נתקעה. ' + STUCK[s]); } }, 20000);
+  };
+  var dead = function(){ return stage === 'dead'; };   // שלב שהסתיים אחרי שכבר הוצגה הודעת "נתקע": לא ממשיכים
+  step('perm', '(1/4: אישור התראות)');
+  // דפדפנים ישנים מחזירים את התשובה ב-callback ולא ב-Promise
+  new Promise(function(res, rej){
+    try { var r = Notification.requestPermission(res); if (r && r.then) r.then(res, rej); } catch(e) { rej(e); }
+  }).then(function(p){
+    if (dead()) return;
+    if (p !== 'granted') { step(''); say('ההתראות לא אושרו.'); return; }
+    step('sw', '(2/4: טעינת רכיב ההתראות)');
     return navigator.serviceWorker.register('firebase-messaging-sw.js').then(function(reg){
       // בהתקנה ראשונה ה-service worker עוד לא פעיל, ובלי זה הרישום להתראות נכשל בשקט
       return navigator.serviceWorker.ready.then(function(){ return reg; });
@@ -917,21 +944,27 @@ function pushSetup(quiet, done){
         return sub.unsubscribe().then(function(){ return reg; }, function(){ return reg; });
       }, function(){ return reg; });
     }).then(function(reg){
+      if (dead()) return;
+      step('token', '(3/4: רישום המכשיר אצל Google)');
       return firebase.messaging().getToken({vapidKey: window.VAPID_KEY, serviceWorkerRegistration: reg});
     }).then(function(tok){
-      if (!tok) { say('לא התקבל מזהה התראות.'); return; }
+      if (dead()) return;
+      if (!tok) { step(''); say('לא התקבל מזהה התראות.'); return; }
       pushListen();
+      step('save', '(4/4: שמירת המכשיר)');
       // כותבים ל-Firestore רק כשהמזהה חדש או פעם ביום, לא בכל פתיחה
       var key = tok + '|' + pf.name, last = null;
       try { last = JSON.parse(localStorage.getItem('fleetPush')); } catch(e) {}
       if (quiet && last && last.k === key && Date.now() - last.at < 86400000) return;
       return db.doc('tokens/' + tok).set({token:tok, name:pf.name, role: isViewer() ? 'viewer' : (isApprover() ? 'parent' : 'kid'), at:Date.now()}).then(function(){
         try { localStorage.setItem('fleetPush', JSON.stringify({k:key, at:Date.now()})); } catch(e) {}
+        if (dead()) return;
+        step('');
         say('ההתראות הופעלו ✓');
         if (done) done(tok);
       });
     });
-  }).catch(function(e){ say('שגיאה בהפעלת התראות: ' + (e && e.message || e)); });
+  }).catch(function(e){ if (dead()) return; step(''); say('שגיאה בהפעלת התראות: ' + (e && e.message || e)); });
 }
 // בכל פתיחה: אם כבר יש אישור, נרשמים מיד. אם עוד לא נשאלה השאלה, מבקשים אישור בנגיעה הראשונה במסך (הדפדפן דורש נגיעה)
 function pushAuto(){
