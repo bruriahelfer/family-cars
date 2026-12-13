@@ -74,6 +74,7 @@ button.on,button.pri{background:var(--ac);color:var(--onac);border-color:var(--a
 <script src="firebase-config.js"></script>
 <script>
 var vehicles = {}, drivers = {}, tab = 'v', db = null, requests = {}, plan = {}, planOff = 0, reqCar = 'niro', reqDate = '', reqPart = '', pDay = 1, reqRec = false, reqDows = [], reqReason = '', taking = null, takeName = '', takeIns = '';
+var sinceCar = null, sinceT = '';   // טופס "הרכב אצלי מ...": לאיזה רכב הוא פתוח ואיזו שעה נבחרה
 var lastDows = [];
 try { lastDows = JSON.parse(localStorage.getItem('fleetLastDows') || '[]') || []; } catch(e) {}
 function saveLast(){ try { localStorage.setItem('fleetLastDows', JSON.stringify(lastDows)); } catch(e) {} }
@@ -324,14 +325,42 @@ function vehiclesView(vs){
         ])
       ]);
     } else {
-      act = h('button', {class:'pri', onclick:function(){
+      // at: מתי הרכב נלקח בפועל. שעון הביטוח (24 שעות) מתחיל משם ולא מרגע הלחיצה
+      var take = function(at){
         withProfile(function(pf){
           var d = Object.assign({}, v, {status:'no', takenBy:pf.name, driverId:'', hold:''});
-          var active = (v.insStart || 0) + 86400000 > Date.now();
-          if (needsIns(pf.name) && !active) { d.insStart = Date.now(); d.insBy = pf.name; }
+          var active = (v.insStart || 0) + 86400000 > at;
+          if (needsIns(pf.name) && !active) { d.insStart = at; d.insBy = pf.name; }
           save('vehicles', id, d);
         });
-      }}, ['לקחתי את האוטו']);
+      };
+      var takeBtn = h('button', {class:'pri', style:'width:100%;min-height:44px', onclick:function(){ sinceCar = null; take(Date.now()); }}, ['לקחתי את האוטו']);
+      var sinceBox;
+      if (sinceCar === id) {
+        var serr = h('div', {class:'mut', style:'color:var(--no)'});
+        var sin = h('input', {type:'time', onchange:function(){ sinceT = sin.value; }});
+        sin.value = sinceT;
+        sinceBox = h('div', {style:'margin-top:8px'}, [
+          h('div', {class:'mut'}, ['באיזו שעה לקחת את הרכב? הביטוח ייספר מהשעה הזאת']),
+          h('div', {class:'row'}, [sin,
+            h('button', {class:'pri', onclick:function(){
+              sinceT = sin.value;
+              if (!sinceT) { serr.textContent = 'צריך לבחור שעה'; return; }
+              // שעה שעוד לא הגיעה היום היא של אתמול (למשל 23:00 כשעכשיו 08:00)
+              var t = sinceT.split(':'), e = new Date(); e.setHours(+t[0], +t[1], 0, 0);
+              if (e.getTime() > Date.now()) e.setDate(e.getDate() - 1);
+              sinceCar = null; sinceT = '';
+              take(e.getTime());
+            }}, ['אישור']),
+            h('button', {onclick:function(){ sinceCar = null; sinceT = ''; render(); }}, ['ביטול'])]),
+          serr
+        ]);
+      } else {
+        sinceBox = h('button', {style:'width:100%;min-height:44px;margin-top:8px', onclick:function(){
+          var n = new Date(); sinceCar = id; sinceT = pad2(n.getHours()) + ':' + pad2(n.getMinutes()); render();
+        }}, ['הרכב אצלי מ...']);
+      }
+      act = h('div', {style:'width:100%'}, [takeBtn, sinceBox]);
     }
     var viewer = isViewer();
     if (viewer) extra = (st === 'no' && v.takenBy) ? [h('div', {class:'mut'}, ['נלקח על ידי: ' + v.takenBy])] : [];
@@ -804,7 +833,7 @@ function askProfile(cb, sw){
           PROFILE = {name:nm.value.trim()};
           try { localStorage.setItem('fleetProfile', JSON.stringify(PROFILE)); } catch(e) {}
           // טפסים פתוחים שייכים למשתמש הקודם ('any' / 'both' קיימים רק לחלק מהמשתמשים)
-          reqCar = 'niro'; reqReason = ''; taking = null; takeName = ''; takeIns = '';
+          reqCar = 'niro'; reqReason = ''; taking = null; takeName = ''; takeIns = ''; sinceCar = null; sinceT = '';
           ov.remove(); renderProfile(); render(); if (cb) cb(PROFILE);
           pushSetup(true);   // הלחיצה הזאת היא ההזדמנות לבקש אישור התראות מהדפדפן, ובהחלפה: לרשום את המכשיר על השם החדש
         }}, ['שמור']),
